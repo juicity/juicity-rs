@@ -8,7 +8,7 @@ members = [
 ]
 
 [workspace.package]
-version = "1.1.5"
+version = "1.1.6"
 edition = "2021"
 authors = ["juicity-rs contributors"]
 license = "GPL-3.0"
@@ -27,7 +27,7 @@ clap = { version = "4", features = ["derive"] }
 quinn = "0.11.12"
 quinn-proto = "0.11.18"
 quinn-udp = "0.6.2"
-rustls = { version = "0.23.45", default-features = false, features = ["aws-lc-rs"] }
+rustls = { version = "0.23.47", default-features = false, features = ["aws-lc-rs"] }
 rustls-pemfile = "2"
 webpki-roots = "1.0.11"
 rcgen = "0.13"

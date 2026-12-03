@@ -3807,7 +3807,7 @@ dependencies = [
 
 [[package]]
 name = "juicity-client"
-version = "1.1.5"
+version = "1.1.6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3840,7 +3840,7 @@ dependencies = [
 
 [[package]]
 name = "juicity-common"
-version = "1.1.5"
+version = "1.1.6"
 dependencies = [
  "aes-gcm 0.10.3",
  "anyhow",
@@ -3868,7 +3868,7 @@ dependencies = [
 
 [[package]]
 name = "juicity-gui"
-version = "1.1.5"
+version = "1.1.6"
 dependencies = [
  "anyhow",
  "arboard",
@@ -3905,7 +3905,7 @@ dependencies = [
 
 [[package]]
 name = "juicity-server"
-version = "1.1.5"
+version = "1.1.6"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -6146,9 +6146,9 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.45"
+version = "0.23.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0d41d731c7d2f962d1ccc364cec258de3c0e93b38c2fb3ba97ac74513048d634"
+checksum = "4ac0e747c10d93d873fd4c50b26ef47ad92d1bfb48f6922003bb514070f6e88c"
 dependencies = [
  "aws-lc-rs",
  "log",
