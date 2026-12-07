@@ -1,0 +1,130 @@
+name: Build GUI Windows
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: false
+        default: ''
+      sha:
+        type: string
+        required: false
+        default: ''
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: GUI (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    env:
+      JUICITY_BUILD_TAG: ${{ inputs.tag }}
+      JUICITY_BUILD_COMMIT: ${{ inputs.sha }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-x86_64
+            runner: windows-latest
+            target: x86_64-pc-windows-gnullvm
+            toolchain: gnullvm
+            msystem: CLANG64
+            msystem_arch: clang-x86_64
+          - name: windows-x86_64-msvc
+            runner: windows-latest
+            target: x86_64-pc-windows-msvc
+            toolchain: msvc
+          - name: windows-aarch64
+            runner: windows-11-arm
+            target: aarch64-pc-windows-gnullvm
+            toolchain: gnullvm
+            msystem: CLANGARM64
+            msystem_arch: clang-aarch64
+          - name: windows-aarch64-msvc
+            runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            toolchain: msvc
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download offline source
+        uses: actions/download-artifact@v8
+        with:
+          name: juicity-offline-source
+      - name: Extract offline source
+        shell: bash
+        run: tar -xzf juicity-offline-source.tar.gz
+      - name: Install Rust toolchain
+        if: matrix.toolchain == 'msvc'
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+      - name: Setup MSYS2
+        if: matrix.toolchain == 'gnullvm'
+        uses: msys2/setup-msys2@v2.31.1
+        with:
+          msystem: ${{ matrix.msystem }}
+          update: true
+          install: >-
+            mingw-w64-${{ matrix.msystem_arch }}-clang
+            mingw-w64-${{ matrix.msystem_arch }}-lld
+            mingw-w64-${{ matrix.msystem_arch }}-llvm
+            mingw-w64-${{ matrix.msystem_arch }}-rust
+      - name: Build gnullvm
+        if: matrix.toolchain == 'gnullvm'
+        shell: msys2 {0}
+        run: cargo build --locked --frozen --offline --workspace --release --target ${{ matrix.target }} --exclude juicity-server
+      - name: Build MSVC
+        if: matrix.toolchain == 'msvc'
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+          AWS_LC_SYS_PREBUILT_NASM: '1'
+        run: cargo build --locked --frozen --offline --workspace --release --target ${{ matrix.target }} --exclude juicity-server
+      - name: Run tests gnullvm
+        if: matrix.toolchain == 'gnullvm'
+        shell: msys2 {0}
+        run: |
+          unset LANG LC_ALL LC_MESSAGES
+          cargo test --locked --frozen --offline -p juicity-gui --target ${{ matrix.target }}
+      - name: Run tests MSVC
+        if: matrix.toolchain == 'msvc'
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+          AWS_LC_SYS_PREBUILT_NASM: '1'
+        run: cargo test --locked --frozen --offline -p juicity-gui --target ${{ matrix.target }}
+      - name: Prepare package gnullvm
+        if: matrix.toolchain == 'gnullvm'
+        shell: msys2 {0}
+        run: |
+          PKG_NAME="juicity-gui-${{ matrix.name }}"
+          PKG_DIR="$(pwd)/${PKG_NAME}"
+          mkdir -p "${PKG_DIR}"
+          cp "target/${{ matrix.target }}/release/juicity-gui.exe" "${PKG_DIR}/"
+          declare -A seen
+          queue=("${PKG_DIR}/juicity-gui.exe")
+          while [[ ${#queue[@]} -gt 0 ]]; do
+            bin="${queue[0]}"; queue=("${queue[@]:1}")
+            [[ -f "$bin" ]] || continue
+            while IFS= read -r dll; do
+              name=$(basename "$dll")
+              [[ -n "${seen[$name]+x}" ]] && continue
+              seen[$name]=1
+              cp "$dll" "${PKG_DIR}/"
+              queue+=("${PKG_DIR}/${name}")
+            done < <(ldd "$bin" 2>/dev/null | awk '/=> \// {print $3}' | grep -v '/c/[Ww]indows')
+          done
+      - name: Prepare package MSVC
+        if: matrix.toolchain == 'msvc'
+        shell: pwsh
+        run: |
+          $pkg = "juicity-gui-${{ matrix.name }}"
+          New-Item -ItemType Directory -Force -Path $pkg | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/juicity-gui.exe" $pkg
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: juicity-gui-${{ matrix.name }}
+          path: juicity-gui-${{ matrix.name }}
+          if-no-files-found: error

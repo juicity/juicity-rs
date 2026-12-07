@@ -1,0 +1,79 @@
+name: Build Core Windows MSVC
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: false
+        default: ''
+      sha:
+        type: string
+        required: false
+        default: ''
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: Windows MSVC (${{ matrix.target }})${{ contains(matrix.target, 'x86_64') && format(' - {0}', matrix.cpu_variant) || '' }}
+    runs-on: ${{ matrix.runner }}
+    env:
+      JUICITY_BUILD_TAG: ${{ inputs.tag }}
+      JUICITY_BUILD_COMMIT: ${{ inputs.sha }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-pc-windows-msvc
+            runner: windows-latest
+            cpu_variant: v1
+          - target: x86_64-pc-windows-msvc
+            runner: windows-latest
+            cpu_variant: v2
+          - target: x86_64-pc-windows-msvc
+            runner: windows-latest
+            cpu_variant: v3
+          - target: aarch64-pc-windows-msvc
+            runner: windows-11-arm
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download offline source
+        uses: actions/download-artifact@v8
+        with:
+          name: juicity-offline-source
+      - name: Extract offline source
+        shell: bash
+        run: tar -xzf juicity-offline-source.tar.gz
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+      - name: Build
+        shell: bash
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static ${{ matrix.cpu_variant == 'v3' && '-C target-cpu=x86-64-v3' || matrix.cpu_variant == 'v2' && '-C target-cpu=x86-64-v2' || '' }}
+          AWS_LC_SYS_PREBUILT_NASM: '1'
+        run: cargo build --locked --frozen --offline --workspace --release --target ${{ matrix.target }} --exclude juicity-gui
+      - name: Prepare package
+        shell: bash
+        run: |
+          case "${{ matrix.cpu_variant }}" in
+            v1) PKG_NAME="juicity-${{ matrix.target }}" ;;
+            v2) PKG_NAME="juicity-${{ matrix.target }}-v2" ;;
+            v3) PKG_NAME="juicity-${{ matrix.target }}-v3" ;;
+            *) PKG_NAME="juicity-${{ matrix.target }}" ;;
+          esac
+          mkdir -p "${PKG_NAME}"
+          cp "target/${{ matrix.target }}/release/juicity-client.exe" "${PKG_NAME}/"
+          cp "target/${{ matrix.target }}/release/juicity-server.exe" "${PKG_NAME}/"
+          cp client/examples/config.json "${PKG_NAME}/client-config.json"
+          cp server/examples/config.json "${PKG_NAME}/server-config.json"
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: juicity-${{ matrix.target }}${{ contains(matrix.target, 'x86_64') && matrix.cpu_variant != 'v1' && format('-{0}', matrix.cpu_variant) || '' }}
+          path: juicity-${{ matrix.target }}${{ contains(matrix.target, 'x86_64') && matrix.cpu_variant != 'v1' && format('-{0}', matrix.cpu_variant) || '' }}
+          if-no-files-found: error

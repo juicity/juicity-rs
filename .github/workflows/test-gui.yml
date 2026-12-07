@@ -5,7 +5,7 @@
 #   gui (+ its dependencies: common / client / server / Cargo files / CI)
 # Orchestrates the reusable workflows:
 #   1. build-package.yml — offline source packaging
-#   2. build-gui.yml     — GUI build & test (consumes the package artifact)
+#   2. build-gui.yml     — dispatches GUI builds to Linux/Windows/macOS sub-workflows
 # ============================================
 
 name: Test GUI

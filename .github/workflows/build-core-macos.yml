@@ -1,0 +1,61 @@
+name: Build Core macOS
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: false
+        default: ''
+      sha:
+        type: string
+        required: false
+        default: ''
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: macOS (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    env:
+      JUICITY_BUILD_TAG: ${{ inputs.tag }}
+      JUICITY_BUILD_COMMIT: ${{ inputs.sha }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-apple-darwin
+            runner: macos-26-intel
+          - target: aarch64-apple-darwin
+            runner: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download offline source
+        uses: actions/download-artifact@v8
+        with:
+          name: juicity-offline-source
+      - name: Extract offline source
+        run: tar -xzf juicity-offline-source.tar.gz
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+      - name: Build
+        run: cargo build --locked --frozen --offline --workspace --release --target ${{ matrix.target }} --exclude juicity-gui
+      - name: Prepare package
+        run: |
+          PKG_NAME="juicity-${{ matrix.target }}"
+          mkdir -p "${PKG_NAME}"
+          cp "target/${{ matrix.target }}/release/juicity-client" "${PKG_NAME}/"
+          cp "target/${{ matrix.target }}/release/juicity-server" "${PKG_NAME}/"
+          cp client/examples/config.json "${PKG_NAME}/client-config.json"
+          cp server/examples/config.json "${PKG_NAME}/server-config.json"
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: juicity-${{ matrix.target }}
+          path: juicity-${{ matrix.target }}
+          if-no-files-found: error
