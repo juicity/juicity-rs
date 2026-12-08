@@ -64,7 +64,7 @@ jobs:
           for size in 16 32 48 64 128 256 512; do
             dir="${PKG_NAME}/share/icons/hicolor/${size}x${size}/apps"
             mkdir -p "${dir}"
-            cp "$(find "target/${{ matrix.target }}/release/build" -path "*/juicity-gui-*/out/${size}.png" | head -n 1)" "${dir}/io.juicity.gui.png"
+            cp "target/${{ matrix.target }}/release/juicity-gui-icons/${size}.png" "${dir}/io.juicity.gui.png"
           done
           mkdir -p "${PKG_NAME}/share/icons/hicolor/scalable/apps"
           cp gui/icon.svg "${PKG_NAME}/share/icons/hicolor/scalable/apps/io.juicity.gui.svg"
