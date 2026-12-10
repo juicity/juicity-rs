@@ -1,0 +1,39 @@
+name: Install Zig
+description: Install a pinned Zig release and put zig on PATH
+
+runs:
+  using: composite
+  steps:
+    - name: Install Zig
+      shell: bash
+      env:
+        ZIG_VERSION: 0.17.1
+        ZIG_X86_64_SHA256: 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
+        ZIG_AARCH64_SHA256: a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795
+      run: |
+        host_arch="${RUNNER_ARCH:-$(uname -m)}"
+        case "${host_arch}" in
+          X64|x86_64|amd64)
+            zig_arch="x86_64"
+            zig_sha256="${ZIG_X86_64_SHA256}"
+            ;;
+          ARM64|aarch64|arm64)
+            zig_arch="aarch64"
+            zig_sha256="${ZIG_AARCH64_SHA256}"
+            ;;
+          *)
+            echo "Unsupported host architecture: ${host_arch}" >&2
+            exit 1
+            ;;
+        esac
+
+        archive="zig-${zig_arch}-linux-${ZIG_VERSION}.tar.xz"
+        wget -q "https://ziglang.org/download/${ZIG_VERSION}/${archive}"
+        echo "${zig_sha256}  ${archive}" | sha256sum --check -
+        mkdir -p "${HOME}/.local/bin"
+        tar -xf "${archive}" -C "${HOME}/.local"
+        rm -f "${archive}"
+        ln -sfn "${HOME}/.local/zig-${zig_arch}-linux-${ZIG_VERSION}/zig" "${HOME}/.local/bin/zig"
+        echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
+        export PATH="${HOME}/.local/bin:${PATH}"
+        zig version

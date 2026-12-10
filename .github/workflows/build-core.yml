@@ -1,15 +1,8 @@
 # ============================================
-# Juicity-RS Reusable Core Build Workflow
+# Juicity-RS Core Build Orchestrator
 # ============================================
 # Called via workflow_call from test-core.yml / release.yml.
-# The caller is responsible for running build-package.yml first
-# (this workflow consumes the juicity-offline-source artifact).
-# Builds client / server for all supported platforms:
-#   Linux  (zigbuild; ARMv7 glibc via cross): x86_64, aarch64, i686, armv7, riscv64gc, loongarch64
-#   Windows gnullvm (static): x86_64, aarch64  (via MSYS2 CLANG64/CLANGARM64)
-#   Windows MSVC    (static): x86_64, aarch64  (native MSVC toolchain)
-#   macOS        (native)  : x86_64, aarch64
-#   FreeBSD      (cross)   : x86_64
+# Dispatches each platform family to a dedicated reusable workflow.
 # ============================================
 
 name: Build Core (reusable)
@@ -28,394 +21,43 @@ on:
         required: false
         default: ''
 
-env:
-  CARGO_TERM_COLOR: always
-
 jobs:
-  # --------------------------------------------------
-  # Linux — zigbuild, with cross for ARMv7 GNU
-  # --------------------------------------------------
   linux:
-    name: Linux (${{ matrix.target }})${{ contains(matrix.target, 'x86_64') && format(' - {0}', matrix.cpu_variant) || '' }}
-    runs-on: ubuntu-26.04
-    env:
-      JUICITY_BUILD_TAG: ${{ inputs.tag }}
-      JUICITY_BUILD_COMMIT: ${{ inputs.sha }}
-    strategy:
-      fail-fast: false
-      matrix:
-        target:
-          - aarch64-unknown-linux-gnu
-          - i686-unknown-linux-gnu
-          - armv7-unknown-linux-gnueabihf
-          - riscv64gc-unknown-linux-gnu
-          - loongarch64-unknown-linux-gnu
-          - aarch64-unknown-linux-musl
-          - i686-unknown-linux-musl
-          - armv7-unknown-linux-musleabihf
-          - riscv64gc-unknown-linux-musl
-          # - loongarch64-unknown-linux-musl
-        include:
-          - target: x86_64-unknown-linux-gnu
-            cpu_variant: v1
-          - target: x86_64-unknown-linux-gnu
-            cpu_variant: v2
-          - target: x86_64-unknown-linux-gnu
-            cpu_variant: v3
-          - target: x86_64-unknown-linux-musl
-            cpu_variant: v1
-          - target: x86_64-unknown-linux-musl
-            cpu_variant: v2
-          - target: x86_64-unknown-linux-musl
-            cpu_variant: v3
-    steps:
-      - uses: actions/checkout@v7
+    name: Build Core Linux
+    uses: ./.github/workflows/build-core-linux.yml
+    with:
+      tag: ${{ inputs.tag }}
+      sha: ${{ inputs.sha }}
+    secrets: inherit
 
-      - name: Download offline source
-        uses: actions/download-artifact@v8
-        with:
-          name: juicity-offline-source
-
-      - name: Extract offline source
-        shell: bash
-        run: tar -xzf juicity-offline-source.tar.gz
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@v1
-        with:
-          toolchain: stable
-          targets: ${{ matrix.target }}
-
-      - name: Install Zig
-        if: matrix.target != 'armv7-unknown-linux-gnueabihf'
-        shell: bash
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y zig zig-dev
-
-
-      - name: Install cargo-zigbuild
-        if: matrix.target != 'armv7-unknown-linux-gnueabihf'
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-zigbuild
-
-      # ARMv7 GNU's jemalloc C build fails through the Zig wrapper; use GCC via cross.
-      - name: Install cross for ARMv7 GNU
-        if: matrix.target == 'armv7-unknown-linux-gnueabihf'
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cross@0.2.5
-
-      - name: Build ARMv7 GNU with cross
-        if: matrix.target == 'armv7-unknown-linux-gnueabihf'
-        env:
-          CROSS_BUILD_ENV_PASSTHROUGH: JUICITY_BUILD_TAG JUICITY_BUILD_COMMIT
-          CROSS_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_IMAGE: ghcr.io/cross-rs/armv7-unknown-linux-gnueabihf@sha256:2d3df5c06507fd14f29133d6ec6abbd662829731367cc8bbf2861d83eb533ef5
-        run: cross build --locked --frozen --offline  --workspace --release --target armv7-unknown-linux-gnueabihf --exclude juicity-gui
-
-      - name: Build with zigbuild
-        if: matrix.target != 'armv7-unknown-linux-gnueabihf'
-        shell: bash
-        env:
-          RUSTFLAGS: ${{ matrix.cpu_variant == 'v3' && '-C target-cpu=x86-64-v3' || matrix.cpu_variant == 'v2' && '-C target-cpu=x86-64-v2' || '' }}
-        run: |
-          cargo-zigbuild zigbuild --locked --frozen --offline  --workspace --release --target ${{ matrix.target }} --exclude juicity-gui
-
-      - name: Prepare package
-        shell: bash
-        run: |
-          case "${{ matrix.cpu_variant }}" in
-            v1) PKG_NAME="juicity-${{ matrix.target }}" ;;
-            v2) PKG_NAME="juicity-${{ matrix.target }}-v2" ;;
-            v3) PKG_NAME="juicity-${{ matrix.target }}-v3" ;;
-            *)  PKG_NAME="juicity-${{ matrix.target }}" ;;
-          esac
-          mkdir -p "${PKG_NAME}"
-          cp "target/${{ matrix.target }}/release/juicity-client" "${PKG_NAME}/"
-          cp "target/${{ matrix.target }}/release/juicity-server" "${PKG_NAME}/"
-          cp client/examples/config.json "${PKG_NAME}/client-config.json"
-          cp server/examples/config.json "${PKG_NAME}/server-config.json"
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: juicity-${{ matrix.target }}${{ contains(matrix.target, 'x86_64') && matrix.cpu_variant != 'v1' && format('-{0}', matrix.cpu_variant) || '' }}
-          path: juicity-${{ matrix.target }}${{ contains(matrix.target, 'x86_64') && matrix.cpu_variant != 'v1' && format('-{0}', matrix.cpu_variant) || '' }}
-
-  # --------------------------------------------------
-  # Windows gnullvm — static compile via MSYS2
-  # --------------------------------------------------
   windows-gnullvm:
-    name: Windows gnullvm (${{ matrix.target }})${{ contains(matrix.target, 'x86_64') && format(' - {0}', matrix.cpu_variant) || '' }}
-    runs-on: ${{ matrix.runner }}
-    env:
-      JUICITY_BUILD_TAG: ${{ inputs.tag }}
-      JUICITY_BUILD_COMMIT: ${{ inputs.sha }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: x86_64-pc-windows-gnullvm
-            runner: windows-latest
-            msystem: CLANG64
-            cpu_variant: v1
-          - target: x86_64-pc-windows-gnullvm
-            runner: windows-latest
-            msystem: CLANG64
-            cpu_variant: v2
-          - target: x86_64-pc-windows-gnullvm
-            runner: windows-latest
-            msystem: CLANG64
-            cpu_variant: v3
-          - target: aarch64-pc-windows-gnullvm
-            runner: windows-11-arm
-            msystem: CLANGARM64
-    steps:
-      - uses: actions/checkout@v7
+    name: Build Core Windows gnullvm
+    uses: ./.github/workflows/build-core-windows-gnullvm.yml
+    with:
+      tag: ${{ inputs.tag }}
+      sha: ${{ inputs.sha }}
+    secrets: inherit
 
-      - name: Download offline source
-        uses: actions/download-artifact@v8
-        with:
-          name: juicity-offline-source
-
-      - name: Extract offline source
-        shell: bash
-        run: tar -xzf juicity-offline-source.tar.gz
-
-      - name: Install MSYS2 toolchain (gnullvm)
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: ${{ matrix.msystem }}
-          update: true
-          install: >-
-            mingw-w64-${{ matrix.msystem == 'CLANG64' && 'clang-x86_64' || 'clang-aarch64' }}-clang
-            mingw-w64-${{ matrix.msystem == 'CLANG64' && 'clang-x86_64' || 'clang-aarch64' }}-lld
-            mingw-w64-${{ matrix.msystem == 'CLANG64' && 'clang-x86_64' || 'clang-aarch64' }}-llvm
-            mingw-w64-${{ matrix.msystem == 'CLANG64' && 'clang-x86_64' || 'clang-aarch64' }}-rust
-
-      - name: Build
-        shell: msys2 {0}
-        env:
-          RUSTFLAGS: -C target-feature=+crt-static ${{ matrix.cpu_variant == 'v3' && '-C target-cpu=x86-64-v3' || matrix.cpu_variant == 'v2' && '-C target-cpu=x86-64-v2' || '' }}
-        run: cargo build --locked --frozen --offline  --workspace --release --target ${{ matrix.target }} --exclude juicity-gui
-
-      - name: Prepare package
-        shell: msys2 {0}
-        run: |
-          case "${{ matrix.cpu_variant }}" in
-            v1) PKG_NAME="juicity-${{ matrix.target }}" ;;
-            v2) PKG_NAME="juicity-${{ matrix.target }}-v2" ;;
-            v3) PKG_NAME="juicity-${{ matrix.target }}-v3" ;;
-            *)  PKG_NAME="juicity-${{ matrix.target }}" ;;
-          esac
-          mkdir -p "${PKG_NAME}"
-          cp "target/${{ matrix.target }}/release/juicity-client.exe" "${PKG_NAME}/"
-          cp "target/${{ matrix.target }}/release/juicity-server.exe" "${PKG_NAME}/"
-          cp client/examples/config.json "${PKG_NAME}/client-config.json"
-          cp server/examples/config.json "${PKG_NAME}/server-config.json"
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: juicity-${{ matrix.target }}${{ contains(matrix.target, 'x86_64') && matrix.cpu_variant != 'v1' && format('-{0}', matrix.cpu_variant) || '' }}
-          path: juicity-${{ matrix.target }}${{ contains(matrix.target, 'x86_64') && matrix.cpu_variant != 'v1' && format('-{0}', matrix.cpu_variant) || '' }}
-          if-no-files-found: error
-
-  # --------------------------------------------------
-  # Windows MSVC — static CRT via the native MSVC toolchain
-  # --------------------------------------------------
   windows-msvc:
-    name: Windows MSVC (${{ matrix.target }})${{ contains(matrix.target, 'x86_64') && format(' - {0}', matrix.cpu_variant) || '' }}
-    runs-on: ${{ matrix.runner }}
-    env:
-      JUICITY_BUILD_TAG: ${{ inputs.tag }}
-      JUICITY_BUILD_COMMIT: ${{ inputs.sha }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: x86_64-pc-windows-msvc
-            runner: windows-latest
-            cpu_variant: v1
-          - target: x86_64-pc-windows-msvc
-            runner: windows-latest
-            cpu_variant: v2
-          - target: x86_64-pc-windows-msvc
-            runner: windows-latest
-            cpu_variant: v3
-          - target: aarch64-pc-windows-msvc
-            runner: windows-11-arm
-    steps:
-      - uses: actions/checkout@v7
+    name: Build Core Windows MSVC
+    uses: ./.github/workflows/build-core-windows-msvc.yml
+    with:
+      tag: ${{ inputs.tag }}
+      sha: ${{ inputs.sha }}
+    secrets: inherit
 
-      - name: Download offline source
-        uses: actions/download-artifact@v8
-        with:
-          name: juicity-offline-source
-
-      - name: Extract offline source
-        shell: bash
-        run: tar -xzf juicity-offline-source.tar.gz
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@v1
-        with:
-          toolchain: stable
-          targets: ${{ matrix.target }}
-
-      - name: Build
-        shell: bash
-        env:
-          # -C target-feature=+crt-static links the static MSVC CRT (/MT), so
-          # no VC++ runtime DLLs are needed at run time.
-          RUSTFLAGS: -C target-feature=+crt-static ${{ matrix.cpu_variant == 'v3' && '-C target-cpu=x86-64-v3' || matrix.cpu_variant == 'v2' && '-C target-cpu=x86-64-v2' || '' }}
-          # x86_64 assembly in aws-lc-sys is assembled with NASM, which the
-          # runners do not ship; use the NASM objects bundled with the crate.
-          AWS_LC_SYS_PREBUILT_NASM: '1'
-        run: cargo build --locked --frozen --offline  --workspace --release --target ${{ matrix.target }} --exclude juicity-gui
-
-      - name: Prepare package
-        shell: bash
-        run: |
-          case "${{ matrix.cpu_variant }}" in
-            v1) PKG_NAME="juicity-${{ matrix.target }}" ;;
-            v2) PKG_NAME="juicity-${{ matrix.target }}-v2" ;;
-            v3) PKG_NAME="juicity-${{ matrix.target }}-v3" ;;
-            *)  PKG_NAME="juicity-${{ matrix.target }}" ;;
-          esac
-          mkdir -p "${PKG_NAME}"
-          cp "target/${{ matrix.target }}/release/juicity-client.exe" "${PKG_NAME}/"
-          cp "target/${{ matrix.target }}/release/juicity-server.exe" "${PKG_NAME}/"
-          cp client/examples/config.json "${PKG_NAME}/client-config.json"
-          cp server/examples/config.json "${PKG_NAME}/server-config.json"
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: juicity-${{ matrix.target }}${{ contains(matrix.target, 'x86_64') && matrix.cpu_variant != 'v1' && format('-{0}', matrix.cpu_variant) || '' }}
-          path: juicity-${{ matrix.target }}${{ contains(matrix.target, 'x86_64') && matrix.cpu_variant != 'v1' && format('-{0}', matrix.cpu_variant) || '' }}
-          if-no-files-found: error
-
-  # --------------------------------------------------
-  # macOS — native build
-  # --------------------------------------------------
   macos:
-    name: macOS (${{ matrix.target }})
-    runs-on: ${{ matrix.runner }}
-    env:
-      JUICITY_BUILD_TAG: ${{ inputs.tag }}
-      JUICITY_BUILD_COMMIT: ${{ inputs.sha }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: x86_64-apple-darwin
-            runner: macos-26-intel
-          - target: aarch64-apple-darwin
-            runner: macos-latest
-    steps:
-      - uses: actions/checkout@v7
+    name: Build Core macOS
+    uses: ./.github/workflows/build-core-macos.yml
+    with:
+      tag: ${{ inputs.tag }}
+      sha: ${{ inputs.sha }}
+    secrets: inherit
 
-      - name: Download offline source
-        uses: actions/download-artifact@v8
-        with:
-          name: juicity-offline-source
-
-      - name: Extract offline source
-        shell: bash
-        run: tar -xzf juicity-offline-source.tar.gz
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@v1
-        with:
-          toolchain: stable
-          targets: ${{ matrix.target }}
-
-      - name: Build
-        run: cargo build --locked --frozen --offline  --workspace --release --target ${{ matrix.target }} --exclude juicity-gui
-
-      - name: Prepare package
-        shell: bash
-        run: |
-          PKG_NAME="juicity-${{ matrix.target }}"
-          mkdir -p "${PKG_NAME}"
-          cp "target/${{ matrix.target }}/release/juicity-client" "${PKG_NAME}/"
-          cp "target/${{ matrix.target }}/release/juicity-server" "${PKG_NAME}/"
-          cp client/examples/config.json "${PKG_NAME}/client-config.json"
-          cp server/examples/config.json "${PKG_NAME}/server-config.json"
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: juicity-${{ matrix.target }}
-          path: juicity-${{ matrix.target }}
-          if-no-files-found: error
-
-  # --------------------------------------------------
-  # FreeBSD — cross build via actions-rust-cross
-  # --------------------------------------------------
   freebsd:
-    name: FreeBSD x86_64${{ format(' - {0}', matrix.cpu_variant) }}
-    runs-on: ubuntu-26.04
-    env:
-      JUICITY_BUILD_TAG: ${{ inputs.tag }}
-      JUICITY_BUILD_COMMIT: ${{ inputs.sha }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - target: x86_64-unknown-freebsd
-            cpu_variant: v1
-          - target: x86_64-unknown-freebsd
-            cpu_variant: v2
-          - target: x86_64-unknown-freebsd
-            cpu_variant: v3
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Download offline source
-        uses: actions/download-artifact@v8
-        with:
-          name: juicity-offline-source
-
-      - name: Extract offline source
-        shell: bash
-        run: tar -xzf juicity-offline-source.tar.gz
-
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@v1
-        with:
-          toolchain: stable
-          targets: x86_64-unknown-freebsd
-
-      - name: Build (cross)
-        uses: houseabsolute/actions-rust-cross@v1
-        env:
-          RUSTFLAGS: ${{ matrix.cpu_variant == 'v3' && '-C target-cpu=x86-64-v3' || matrix.cpu_variant == 'v2' && '-C target-cpu=x86-64-v2' || '' }}
-        with:
-          command: build
-          target: x86_64-unknown-freebsd
-          args: "--locked --frozen --offline  --release --workspace --exclude juicity-gui"
-
-      - name: Prepare package
-        shell: bash
-        run: |
-          case "${{ matrix.cpu_variant }}" in
-            v1) PKG_NAME="juicity-${{ matrix.target }}" ;;
-            v2) PKG_NAME="juicity-${{ matrix.target }}-v2" ;;
-            v3) PKG_NAME="juicity-${{ matrix.target }}-v3" ;;
-            *)  PKG_NAME="juicity-${{ matrix.target }}" ;;
-          esac
-          mkdir -p "${PKG_NAME}"
-          cp "target/x86_64-unknown-freebsd/release/juicity-client" "${PKG_NAME}/" || true
-          cp "target/x86_64-unknown-freebsd/release/juicity-server" "${PKG_NAME}/" || true
-          cp client/examples/config.json "${PKG_NAME}/client-config.json"
-          cp server/examples/config.json "${PKG_NAME}/server-config.json"
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: juicity-${{ matrix.target }}${{ contains(matrix.target, 'x86_64') && matrix.cpu_variant != 'v1' && format('-{0}', matrix.cpu_variant) || '' }}
-          path: juicity-${{ matrix.target }}${{ contains(matrix.target, 'x86_64') && matrix.cpu_variant != 'v1' && format('-{0}', matrix.cpu_variant) || '' }}
-          if-no-files-found: error
+    name: Build Core FreeBSD
+    uses: ./.github/workflows/build-core-freebsd.yml
+    with:
+      tag: ${{ inputs.tag }}
+      sha: ${{ inputs.sha }}
+    secrets: inherit

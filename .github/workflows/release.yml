@@ -4,10 +4,10 @@
 # Builds a selected existing tag, attaches release assets, then publishes tested images.
 # Orchestrates the reusable workflows:
 #   1. build-package.yml — offline source packaging (checked out at the tag)
-#   2. build-core.yml    — core targets, with:
+#   2. build-core.yml    — core platform sub-workflows, with:
 #        tag: the exact release tag (baked into `--version` output)
 #        sha: the commit the release points to (baked into `--version` output)
-#   3. build-gui.yml     — GUI targets (same tag / sha)
+#   3. build-gui.yml     — GUI platform sub-workflows (same tag / sha)
 # Then attaches all artifacts to the Release.
 # ============================================
 

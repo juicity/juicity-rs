@@ -1,0 +1,71 @@
+name: Build GUI macOS
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: false
+        default: ''
+      sha:
+        type: string
+        required: false
+        default: ''
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: GUI (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    env:
+      JUICITY_BUILD_TAG: ${{ inputs.tag }}
+      JUICITY_BUILD_COMMIT: ${{ inputs.sha }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-x86_64
+            runner: macos-26-intel
+            target: x86_64-apple-darwin
+          - name: macos-aarch64
+            runner: macos-latest
+            target: aarch64-apple-darwin
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download offline source
+        uses: actions/download-artifact@v8
+        with:
+          name: juicity-offline-source
+      - name: Extract offline source
+        run: tar -xzf juicity-offline-source.tar.gz
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@v1
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+      - name: Build
+        run: cargo build --locked --frozen --offline --workspace --release --target ${{ matrix.target }} --exclude juicity-server
+      - name: Run tests
+        run: cargo test --locked --frozen --offline -p juicity-gui --target ${{ matrix.target }}
+      - name: Prepare app bundle
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          VERSION="${RELEASE_TAG#v}"
+          if ! [[ "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+            VERSION="0.1.0"
+          fi
+          bash gui/macos/bundle.sh \
+            --target-dir "target/${{ matrix.target }}/release" \
+            --app-name "Juicity" \
+            --version "${VERSION}" \
+            --build-number "${{ github.run_number }}"
+          mv dist/Juicity.app "dist/juicity-gui-${{ matrix.name }}.app"
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: juicity-gui-${{ matrix.name }}.app
+          path: dist/juicity-gui-${{ matrix.name }}.app
+          if-no-files-found: error

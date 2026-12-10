@@ -5,7 +5,8 @@
 #   client / server / common (+ Cargo.toml / Cargo.lock / build scripts / CI)
 # Orchestrates the reusable workflows:
 #   1. build-package.yml — offline source packaging
-#   2. build-core.yml    — core build & test (consumes the package artifact)
+#   2. build-core.yml    — dispatches core builds to platform sub-workflows
+#      (Linux, Windows gnullvm/MSVC, macOS, FreeBSD)
 # ============================================
 
 name: Test Core

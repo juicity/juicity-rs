@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::path::PathBuf;
 
 /// Sizes rasterized from `icon.svg` and embedded into the binary.
 ///
@@ -33,12 +34,18 @@ fn main() {
 
     let src_w = tree.size().width();
     let src_h = tree.size().height();
+    let stable_icon_dir = stable_release_icon_dir(&out_dir);
 
     let mut ico_images = Vec::new();
     for size in PNG_SIZES {
         let pixmap = rasterize(&tree, src_w, src_h, size);
         let out_path = format!("{out_dir}/{size}.png");
         pixmap.save_png(&out_path).expect("failed to save PNG");
+        if let Some(icon_dir) = &stable_icon_dir {
+            pixmap
+                .save_png(icon_dir.join(format!("{size}.png")))
+                .expect("failed to save stable PNG");
+        }
 
         // For tray: also write raw ARGB32 big-endian (StatusNotifierItem format).
         // tiny-skia stores pixels as premultiplied RGBA; convert to ARGB big-endian.
@@ -69,6 +76,22 @@ fn main() {
     }
 
     println!("cargo:rerun-if-changed={manifest_dir}/icon.svg");
+}
+
+fn stable_release_icon_dir(out_dir: &str) -> Option<PathBuf> {
+    if std::env::var("PROFILE").as_deref() != Ok("release") {
+        return None;
+    }
+
+    Path::new(out_dir).ancestors().find_map(|ancestor| {
+        if ancestor.file_name().and_then(|name| name.to_str()) == Some("release") {
+            let icon_dir = ancestor.join("juicity-gui-icons");
+            std::fs::create_dir_all(&icon_dir).ok()?;
+            Some(icon_dir)
+        } else {
+            None
+        }
+    })
 }
 
 /// About reports the versions of the embedded protocol
