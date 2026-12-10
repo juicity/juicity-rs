@@ -13,6 +13,10 @@ runs:
         archive="zig-x86_64-linux-${ZIG_VERSION}.tar.xz"
         wget -q "https://ziglang.org/download/${ZIG_VERSION}/${archive}"
         echo "${ZIG_SHA256}  ${archive}" | sha256sum --check -
-        sudo tar -xf "${archive}" -C /usr/local
-        sudo ln -sfn "/usr/local/zig-x86_64-linux-${ZIG_VERSION}/zig" /usr/local/bin/zig
+        mkdir -p "${HOME}/.local/bin"
+        tar -xf "${archive}" -C "${HOME}/.local"
+        rm -f "${archive}"
+        ln -sfn "${HOME}/.local/zig-x86_64-linux-${ZIG_VERSION}/zig" "${HOME}/.local/bin/zig"
+        echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
+        export PATH="${HOME}/.local/bin:${PATH}"
         zig version
