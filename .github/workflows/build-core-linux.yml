@@ -64,12 +64,10 @@ jobs:
       - name: Install Zig
         uses: ./.github/actions/install-zig
       - name: Install cargo-zigbuild
-        if: matrix.target != 'armv7-unknown-linux-gnueabihf'
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-zigbuild@0.24.1
       - name: Verify cross-compilation toolchain
-        if: matrix.target != 'armv7-unknown-linux-gnueabihf'
         run: |
           test "$(zig version)" = "0.17.1"
           test "$(cargo-zigbuild --version)" = "cargo-zigbuild 0.24.1"
