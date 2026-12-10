@@ -62,7 +62,6 @@ jobs:
           toolchain: stable
           targets: ${{ matrix.target }}
       - name: Install Zig
-        if: matrix.target != 'armv7-unknown-linux-gnueabihf'
         uses: ./.github/actions/install-zig
       - name: Install cargo-zigbuild
         if: matrix.target != 'armv7-unknown-linux-gnueabihf'
@@ -74,19 +73,7 @@ jobs:
         run: |
           test "$(zig version)" = "0.17.1"
           test "$(cargo-zigbuild --version)" = "cargo-zigbuild 0.24.1"
-      - name: Install cross for ARMv7 GNU
-        if: matrix.target == 'armv7-unknown-linux-gnueabihf'
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cross@0.2.5
-      - name: Build ARMv7 GNU with cross
-        if: matrix.target == 'armv7-unknown-linux-gnueabihf'
-        env:
-          CROSS_BUILD_ENV_PASSTHROUGH: JUICITY_BUILD_TAG JUICITY_BUILD_COMMIT
-          CROSS_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_IMAGE: ghcr.io/cross-rs/armv7-unknown-linux-gnueabihf@sha256:2d3df5c06507fd14f29133d6ec6abbd662829731367cc8bbf2861d83eb533ef5
-        run: cross build --locked --frozen --offline --workspace --release --target armv7-unknown-linux-gnueabihf --exclude juicity-gui
       - name: Build with zigbuild
-        if: matrix.target != 'armv7-unknown-linux-gnueabihf'
         env:
           RUSTFLAGS: ${{ matrix.cpu_variant == 'v3' && '-C target-cpu=x86-64-v3' || matrix.cpu_variant == 'v2' && '-C target-cpu=x86-64-v2' || '' }}
         run: cargo-zigbuild zigbuild --locked --frozen --offline --workspace --release --target ${{ matrix.target }} --exclude juicity-gui
